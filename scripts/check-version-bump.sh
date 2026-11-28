@@ -12,6 +12,10 @@ changed=$(git diff --cached --name-only -- . \
   ':!lefthook.yml' ':!mise.toml' ':!scripts' ':!.claude-plugin/marketplace.json')
 [ -n "$changed" ] || exit 0
 
+# jq is not a mise tool here: a mise jq puts a shim on PATH in every folder,
+# and each call through that shim starts mise first.
+command -v jq >/dev/null || { echo "ERROR: jq is required for this check, and it is not on PATH"; exit 1; }
+
 # HEAD has no plugin.json on the first commit: nothing to compare against.
 head_version=$( (git show "HEAD:$plugin_json" 2>/dev/null || true) | jq -r '.version // empty')
 [ -n "$head_version" ] || exit 0
