@@ -198,9 +198,16 @@ Do not set `CLAUDE_CONFIG_DIR` to `~/.claude`. Claude Code then looks for the lo
 - Each switch costs one prompt-cache miss.
 - A resumed session goes back to the login it last switched to.
 
+Claude Code 2.1.339 and later opens a dialog, "This session belongs to another account", on the first request after a switch. The dialog comes from Claude Code, not from the mod. There are two ways to continue:
+
+- Select "Continue, and don't ask again". It covers one pair of accounts in one direction, so the switch back asks one more time.
+- Set `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` before Claude Code starts, for example in `~/.zshenv`. It turns the dialog off for every pair. Claude Code then gives no warning when a session continues on another account.
+
 Limits:
 - It uses `CLAUDE_SECURESTORAGE_CONFIG_DIR`, which is an internal Claude Code variable. A future release can break it.
 - It works only while the session runs on a personal (Pro or Max) login. See the next section.
+- The claude.ai connectors (for example Artifacts and Docs) stay on the old account for up to a minute after a switch. A call to one of them in that time runs as the old account. Wait for the connectors to load again before a task that needs them.
+- `/status` shows the plan of the new login, but the email and organization name of the login the session started on.
 - To start a folder on a given login, use the [mise setup](#per-folder-setup-with-mise) instead. It is set before Claude Code starts, so it also works for Team logins.
 
 ## Team and Enterprise logins

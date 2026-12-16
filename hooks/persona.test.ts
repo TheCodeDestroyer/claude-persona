@@ -449,7 +449,7 @@ test('/persona login moves the requests to another login and back', async ($, on
   await start($)
   expect(await band($)).toBe('personal login')
   expect((await persona($, 'login')).text).toMatch(/\* personal - ~\/.claude\n {2}work - ~\/.claude-work/)
-  expect((await persona($, 'login work')).text).toBe("work login (team): the next request uses ~/.claude-work's sign-in.")
+  expect((await persona($, 'login work')).text).toBe("work login (team): the next request uses ~/.claude-work's sign-in. claude.ai connectors change account up to a minute later.")
   expect(w.envSets.at(-1)).toEqual({ name: 'CLAUDE_SECURESTORAGE_CONFIG_DIR', value: `${HOME}/.claude-work` })
   expect(await band($)).toBe('work login')
   await persona($, 'dev --keep')

@@ -432,7 +432,7 @@ export const register: Register = on => {
       await $.state.set(LOGIN, request.name)
       await showStatus($)
       const plan = checked.plan ? ` (${checked.plan})` : ''
-      return { text: `${request.name} login${plan}: the next request uses ${folder}'s sign-in.` }
+      return { text: `${request.name} login${plan}: the next request uses ${folder}'s sign-in. claude.ai connectors change account up to a minute later.` }
     }
     if (request.kind === 'list') {
       return { text: describeList(config, (await active($)).name, path, error) }

@@ -48,6 +48,7 @@ Each login is a config folder that holds one sign-in:
 - Each folder other than `~/.claude` must be signed in once. Ask the person to run it themselves (`!` before the command runs it in this session): `CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`.
 - Never set `CLAUDE_CONFIG_DIR` to `~/.claude`. Claude Code then reports that the person is signed out.
 - `/persona login <name>` moves a running session to that login. It works only on a personal (Pro or Max) login, not on Team or Enterprise.
+- Tell the person what to expect: Claude Code 2.1.339 and later opens a dialog, "This session belongs to another account", on the first request after a switch. It comes from Claude Code, not from the plugin. "Continue, and don't ask again" covers one pair of accounts in one direction. `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1`, set before Claude Code starts (for example in `~/.zshenv`), turns the dialog off for every pair; Claude Code then gives no warning when a session continues on another account. Set the variable only if the person asks for it.
 
 ## 6. A persona and login per folder
 
