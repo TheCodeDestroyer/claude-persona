@@ -64,6 +64,15 @@ CLAUDE_SECURESTORAGE_CONFIG_DIR = "{{env.HOME}}/.claude-work"
 - `CLAUDE_SECURESTORAGE_CONFIG_DIR` changes only the login. It is an internal Claude Code variable, so a future release can break it. The supported choice is `CLAUDE_CONFIG_DIR`, but that also moves plugins, settings and history, so the plugin must be installed in that folder too.
 - With direnv, the same lines go in `.envrc` as `export NAME=value`.
 
+A folder can use a token from `claude setup-token` in place of a login folder. Offer it only if the person asks for a token:
+
+- The token is a secret. The person runs `claude setup-token` in a separate terminal, not with `!`, because the command prints the token and `!` puts it in this conversation. Never ask them to paste it here.
+- The person puts `CLAUDE_CODE_OAUTH_TOKEN = "<token>"` under `[env]` in a `mise.local.toml` that git ignores. Check that `.gitignore` covers the file. Never put the token in `personas.json` or a committed file.
+- Leave `CLAUDE_SECURESTORAGE_CONFIG_DIR` out of that folder: the token is used before any login folder.
+- Persona switches work. `/persona login <name>` is refused until the person removes the variable and starts a new session.
+- The status above the prompt shows `token login` if `personas.json` has `logins`.
+- The token is valid for one year and cannot load claude.ai connectors or start Remote Control sessions. Do not choose it for a persona that needs those connectors.
+
 ## 7. Check the result
 
 Ask the person to run `/persona reload`, then `/persona check`. Fix each name that matches nothing, until the check reports that every filter name matches something.

@@ -5,6 +5,7 @@ import type { ActiveLogin, ActivePersona, CheckMark, PersonaView } from '../type
 
 import {
   approxTokens,
+  type AuthStatus,
   checkFooter,
   checkHeadline,
   checkView,
@@ -21,6 +22,7 @@ import {
   filterToolNames,
   isAllowed,
   isCallable,
+  isKeyDeclined,
   isListed,
   isMcpToolAllowed,
   type Known,
@@ -210,16 +212,21 @@ async function active($: EngineInterface): Promise<{ name: string | null; person
   return persona === undefined ? { name: null } : { name, persona }
 }
 
-/** The named login this session's requests use, as its environment stands. */
-async function currentLogin($: EngineInterface): Promise<string | undefined> {
+type EnvCredential = { label: string; variable: string }
+
+/** What this session's requests sign in with: a token or key in the environment, else the named login its folder reaches. */
+async function currentSignIn($: EngineInterface): Promise<{ credential?: EnvCredential; login?: string }> {
+  const credential = await envCredential($)
+  if (credential !== undefined) return { credential }
   const { config } = await loaded($)
   const home = (await $.env.get('HOME')) ?? ''
-  return loginOf(
+  const login = loginOf(
     config.logins,
     home,
     await $.env.get('CLAUDE_SECURESTORAGE_CONFIG_DIR'),
     await $.env.get('CLAUDE_CONFIG_DIR'),
   )
+  return { login }
 }
 
 async function storageOf($: EngineInterface, folder: string): Promise<string> {
@@ -246,11 +253,42 @@ async function tryUseLogin($: EngineInterface, folder: string): Promise<boolean>
   }
 }
 
-/** Asks Claude Code whether a login's sign-in is there, without switching to it. */
-async function checkLogin($: EngineInterface, storage: string): Promise<{ isSignedIn: boolean; plan?: string } | undefined> {
+/**
+ * The token or key in the session's environment that wins over every login
+ * folder. Read here and not through `claude auth status`: Claude Code removes
+ * CLAUDE_CODE_OAUTH_TOKEN from the environment of the processes it starts.
+ * It ignores a blank token, but not a blank key.
+ */
+async function envCredential($: EngineInterface): Promise<EnvCredential | undefined> {
+  if ((await $.env.get('ANTHROPIC_AUTH_TOKEN'))?.trim()) return { label: 'token', variable: 'ANTHROPIC_AUTH_TOKEN' }
+  const key = await $.env.get('ANTHROPIC_API_KEY')
+  if (key && !(await hasDeclinedKey($, key))) return { label: 'API key', variable: 'ANTHROPIC_API_KEY' }
+  if ((await $.env.get('CLAUDE_CODE_OAUTH_TOKEN'))?.trim()) return { label: 'token', variable: 'CLAUDE_CODE_OAUTH_TOKEN' }
+  return undefined
+}
+
+/** Why a login switch would have no effect, and what to do about it. */
+function overrideNote(override: string): string {
+  return `This session signs in with ${override}, which Claude Code uses before any login. Remove it and start a new session to switch logins.`
+}
+
+async function hasDeclinedKey($: EngineInterface, key: string): Promise<boolean> {
+  const folder = (await $.env.get('CLAUDE_CONFIG_DIR')) || (await $.env.get('HOME'))
+  try {
+    return isKeyDeclined(await $.fs.read(`${folder}/.claude.json`), key)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Asks Claude Code whether a login's sign-in is there, without switching to it.
+ * A declined API key is blanked: the status would report it and not the sign-in.
+ */
+async function checkLogin($: EngineInterface, storage: string): Promise<AuthStatus | undefined> {
   try {
     const { exitCode, stdout } = await $.process.run(['claude', 'auth', 'status', '--json'], {
-      env: { CLAUDE_SECURESTORAGE_CONFIG_DIR: storage },
+      env: { CLAUDE_SECURESTORAGE_CONFIG_DIR: storage, ANTHROPIC_API_KEY: '' },
       timeoutMs: LOGIN_CHECK_MS,
     })
     return parseAuthStatus(stdout) ?? (exitCode === 0 ? undefined : { isSignedIn: false })
@@ -263,11 +301,13 @@ async function checkLogin($: EngineInterface, storage: string): Promise<{ isSign
 async function showStatus($: EngineInterface): Promise<void> {
   const { name, persona } = await active($)
   const { config } = await loaded($)
-  const login = config.logins === undefined ? undefined : ((await currentLogin($)) ?? 'unknown')
+  const signIn = config.logins === undefined ? undefined : await currentSignIn($)
+  const login = signIn && (signIn.credential?.label ?? signIn.login ?? 'unknown')
+  const loginColor = signIn?.login && config.loginColors?.[signIn.login]
   const view: PersonaView | null =
     name === null && login === undefined
       ? null
-      : { persona: name, personaColor: persona?.color, login, loginColor: login && config.loginColors?.[login] }
+      : { persona: name, personaColor: persona?.color, login, loginColor }
   await update($, VIEW, () => view)
 }
 
@@ -346,8 +386,9 @@ function refresh($: EngineInterface): void {
 /** Sets the session up from its state: at the start, and again after a /clear. */
 async function bringUp($: EngineInterface): Promise<void> {
   // A resumed session runs in a new process: put back the login it had switched to.
+  // Under a token or key that would do nothing; the state keeps it for a later resume.
   const held = await $.state.get(LOGIN)
-  const folder = held.value ? (await loaded($)).config.logins?.[held.value] : undefined
+  const folder = held.value && !(await envCredential($)) ? (await loaded($)).config.logins?.[held.value] : undefined
   if (folder !== undefined && !(await tryUseLogin($, folder))) {
     await $.state.set(LOGIN, null)
     $.ui.toast(`persona: could not put back the ${held.value} login. ${GUARD_NOTE}`)
@@ -413,22 +454,28 @@ export const register: Register = on => {
       const logins = config.logins ?? {}
       const names = Object.keys(logins)
       if (names.length === 0) return { text: `No logins in ${path}. Add "logins": ${LOGINS_SHAPE}.` }
-      const now = await currentLogin($)
+      const { credential, login: now } = await currentSignIn($)
+      const fromEnv = credential && `the ${credential.label} in ${credential.variable}`
       if (request.name === undefined) {
         const rows = names.map(n => `${n === now ? '*' : ' '} ${n} - ${logins[n]}`)
-        return { text: [`Logins in ${path}:`, ...rows, '', '/persona login <name> moves the next request to that login.'].join('\n') }
+        const note = fromEnv === undefined ? '/persona login <name> moves the next request to that login.' : overrideNote(fromEnv)
+        return { text: [`Logins in ${path}:`, ...rows, '', note].join('\n') }
       }
       const folder = logins[request.name]
       if (folder === undefined) return { text: `No login "${request.name}". Logins: ${names.join(', ')}.` }
-      if (request.name === now) return { text: `${request.name} login already in use.` }
+      const refused = (why: string) => ({ text: `Could not switch to the ${request.name} login. ${why}` })
+      // Before "already in use": under an override, no login folder is in use.
+      if (fromEnv !== undefined) return refused(overrideNote(fromEnv))
       const storage = await storageOf($, folder)
       const checked = await checkLogin($, storage)
+      if (checked?.override !== undefined) return refused(overrideNote(checked.override))
+      if (request.name === now) return { text: `${request.name} login already in use.` }
       const staying = `The session stays on the ${now ?? 'current'} login.`
       if (checked === undefined) return { text: `Could not check the ${request.name} login. ${staying}` }
       if (!checked.isSignedIn) {
         return { text: `${folder} has no sign-in. ${staying}\nSign it in once with: ${signInCommand(storage)}` }
       }
-      if (!(await tryUseLogin($, folder))) return { text: `Could not switch to the ${request.name} login. ${GUARD_NOTE}` }
+      if (!(await tryUseLogin($, folder))) return refused(GUARD_NOTE)
       await $.state.set(LOGIN, request.name)
       await showStatus($)
       const plan = checked.plan ? ` (${checked.plan})` : ''

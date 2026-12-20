@@ -189,14 +189,32 @@ The mod reads `~/.claude-work/personas.json` if it exists, and `~/.claude/person
 
 Do not set `CLAUDE_CONFIG_DIR` to `~/.claude`. Claude Code then looks for the login in a different place and reports that you are signed out. To use the default folder, leave the variable unset.
 
+### With a token from `claude setup-token`
+
+A folder can use a long-lived token in place of a login folder. Run `claude setup-token` in a terminal and copy the token it prints. Put it in a `mise.local.toml` next to `mise.toml`, and add that file to `.gitignore`:
+
+```toml
+# ~/Work/acme/mise.local.toml
+[env]
+CLAUDE_CODE_OAUTH_TOKEN = "your-token"
+```
+
+`CLAUDE_PERSONA` stays in `mise.toml`. Leave `CLAUDE_SECURESTORAGE_CONFIG_DIR` out: the token is used before any login folder.
+
+- Personas work as usual, and you can switch them in the session.
+- `/persona login <name>` is [refused](#logins). To use a login again, remove the variable and start a new session.
+- If `personas.json` has `logins`, the status above the prompt shows `token login`, and the `/persona login` list marks no login as current.
+- The token is valid for one year. It cannot load claude.ai connectors or start Remote Control sessions.
+
 ## Logins
 
 `/persona login <name>` moves the session's requests to the login of another config folder. Settings, plugins and history stay the same; only the account that pays changes. This is useful to move a long session to the account with more usage left.
 
 - Before it switches, the mod runs `claude auth status` for that login. A login with no sign-in is refused, and the reply gives the sign-in command.
-- The status above the prompt shows the current login.
+- It refuses the switch when the session signs in with a [token](#with-a-token-from-claude-setup-token), an API key that you did not decline, `apiKeyHelper` or a third-party provider. Claude Code uses those before any login folder, so the switch would have no effect.
+- The status above the prompt shows the current login. With a token or an API key in the environment, it shows `token login` or `API key login`. It does not detect `apiKeyHelper` or a third-party provider, and shows the folder's login there.
 - Each switch costs one prompt-cache miss.
-- A resumed session goes back to the login it last switched to.
+- A resumed session goes back to the login it last switched to, unless a token or an API key is set.
 
 Claude Code 2.1.339 and later opens a dialog, "This session belongs to another account", on the first request after a switch. The dialog comes from Claude Code, not from the mod. There are two ways to continue:
 

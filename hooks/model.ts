@@ -492,15 +492,40 @@ export function loginOf(
   return Object.keys(logins).find(name => loginStorage(logins[name] ?? '', home) === current)
 }
 
-/** What `claude auth status --json` says of a login: signed in, and on which plan. */
-export function parseAuthStatus(stdout: string): { isSignedIn: boolean; plan?: string } | undefined {
+export type AuthStatus = {
+  isSignedIn: boolean
+  plan?: string
+  /** The credential Claude Code uses before any login folder, when there is one. */
+  override?: string
+}
+
+/** What `claude auth status --json` says of a login. */
+export function parseAuthStatus(stdout: string): AuthStatus | undefined {
   try {
     const status: unknown = JSON.parse(stdout)
     if (!isObject(status)) return undefined
     const plan = typeof status.subscriptionType === 'string' ? status.subscriptionType : undefined
-    return { isSignedIn: status.loggedIn === true, plan }
+    return { isSignedIn: status.loggedIn === true, plan, override: authOverride(status) }
   } catch {
     return undefined
+  }
+}
+
+/** Names the credential that wins over a login folder. Tokens and keys from the environment are the session's to check: a child process may not see them. */
+function authOverride({ authMethod }: Record<string, unknown>): string | undefined {
+  if (authMethod === 'api_key_helper') return 'the apiKeyHelper setting'
+  if (authMethod === 'third_party') return 'a third-party provider'
+  return undefined
+}
+
+/** Whether the person told Claude Code not to use this API key; .claude.json keeps the last 20 characters of each answer. */
+export function isKeyDeclined(globalConfig: string, key: string): boolean {
+  try {
+    const config: unknown = JSON.parse(globalConfig)
+    const answers = isObject(config) ? config.customApiKeyResponses : undefined
+    return isObject(answers) && Array.isArray(answers.rejected) && answers.rejected.includes(key.slice(-20))
+  } catch {
+    return false
   }
 }
 

@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, MockClock } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { checkView, describeCheck, describeContext, filterListing, filterMcpInstructions, filterToolNames, isMcpToolAllowed, listingAliases, listingNames, parseArgs, parseConfig, signInCommand, unmatchedNames } from './model'
+import { checkView, describeCheck, describeContext, filterListing, filterMcpInstructions, filterToolNames, isMcpToolAllowed, listingAliases, listingNames, isKeyDeclined, parseArgs, parseAuthStatus, parseConfig, signInCommand, unmatchedNames } from './model'
 
 const HOME = '/Users/tester'
 const PATH = `${HOME}/.claude/personas.json`
@@ -36,6 +36,10 @@ const TOOLS = ['ArtifactData', 'mcp__context7__query-docs', 'mcp__claude_ai_Gmai
 type World = {
   /** Sign-ins by CLAUDE_SECURESTORAGE_CONFIG_DIR value ('' for ~/.claude): their plan. */
   signIns: Record<string, string>
+  /** The authMethod the auth status reports, when a setting or provider wins over every login folder. */
+  authMethod?: string
+  /** The text of ~/.claude.json. */
+  globalConfig?: string
   envSets: { name: string; value?: string }[]
   written: Record<string, string>
   compacted: (string | undefined)[]
@@ -64,7 +68,8 @@ type World = {
 function world(on: On, config: unknown = CONFIG, overrides: Partial<World> = {}): World {
   const w: World = { signIns: { '': 'max', [`${HOME}/.claude-work`]: 'team' }, envSets: [], written: {}, compacted: [], cleared: 0, status: [], toasts: [], messages: 4, env: {}, mcpTools: [{ name: 'mcp__claude_ai_Gmail__create_draft', serverName: 'claude.ai Gmail' }], skills: [], agents: [], isPlacingPanes: false, panes: [], ...overrides }
   w.clock = mock.clock(on)
-  const env: Record<string, string | undefined> = { HOME, ...w.env }
+  w.env = { HOME, ...w.env }
+  const env: Record<string, string | undefined> = w.env
   on('env.get', (_$, e) => ({ value: env[e.name] }))
   on('env.set', (_$, e) => {
     if (w.envRefusal !== undefined) return { deny: w.envRefusal }
@@ -74,14 +79,17 @@ function world(on: On, config: unknown = CONFIG, overrides: Partial<World> = {})
   })
   const path = w.configPath ?? PATH
   on('fs.exists', (_$, e) => ({ value: e.path === path && config !== undefined }))
-  on('fs.read', (_$, e) =>
-    e.path === path && config !== undefined ? { value: JSON.stringify(config) } : { deny: `ENOENT: ${e.path}` },
-  )
+  on('fs.read', (_$, e) => {
+    if (e.path === path && config !== undefined) return { value: JSON.stringify(config) }
+    if (e.path === `${HOME}/.claude.json` && w.globalConfig !== undefined) return { value: w.globalConfig }
+    return { deny: `ENOENT: ${e.path}` }
+  })
   on('command.register', (_$, e) => ({ value: { command: e.name } }))
   on('process.run', (_$, e) => {
     const storage = e.init?.env?.CLAUDE_SECURESTORAGE_CONFIG_DIR
     const status = w.signIns[storage ?? '']
-    const stdout = JSON.stringify(status === undefined ? { loggedIn: false } : { loggedIn: true, subscriptionType: status })
+    const signIn = status === undefined ? { loggedIn: false } : { loggedIn: true, subscriptionType: status }
+    const stdout = JSON.stringify({ ...signIn, authMethod: w.authMethod })
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('ui.toast', (_$, e) => {
@@ -500,6 +508,69 @@ test('a login switch Claude Code refuses is reported, and the session stays wher
   expect((await persona($, 'login work')).text).toMatch(/Could not switch to the work login\. On a Team or Enterprise login/)
   expect(await band($)).toBe('personal login')
   expect(w.envSets).toEqual([])
+})
+
+for (const name of ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY']) {
+  test(`a login switch is refused when the session has ${name}, which the auth status does not show`, async ($, on) => {
+    const w = world(on, LOGINS, { env: { [name]: 'secret' } })
+    await start($)
+    for (const login of ['work', 'personal']) {
+      const reply = (await persona($, `login ${login}`)).text
+      expect(reply).toContain(`Could not switch to the ${login} login. This session signs in with`)
+      expect(reply).toContain(name)
+    }
+    expect(w.envSets).toEqual([])
+    const list = (await persona($, 'login')).text
+    expect(list).not.toContain('*')
+    expect(list).toContain(name)
+    await persona($, 'dev --keep')
+    expect(await band($)).toBe(`dev persona · ${name === 'ANTHROPIC_API_KEY' ? 'API key' : 'token'} login`)
+  })
+}
+
+test('a login the session switched to is not put back while a token is set', async ($, on) => {
+  const w = world(on, LOGINS)
+  await start($)
+  await persona($, 'login work')
+  w.env.CLAUDE_CODE_OAUTH_TOKEN = 'secret'
+  const before = w.envSets.length
+  await start($)
+  expect(w.envSets.length).toBe(before)
+  expect(await band($)).toBe('token login')
+})
+
+test('a login switch is refused when the auth status reports apiKeyHelper', async ($, on) => {
+  const w = world(on, LOGINS, { authMethod: 'api_key_helper' })
+  await start($)
+  expect((await persona($, 'login work')).text).toMatch(/signs in with the apiKeyHelper setting/)
+  expect(w.envSets).toEqual([])
+})
+
+for (const name of ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_AUTH_TOKEN']) {
+  test(`a blank ${name} does not stop a login switch`, async ($, on) => {
+    world(on, LOGINS, { env: { [name]: ' ' } })
+    await start($)
+    expect((await persona($, 'login work')).text).toMatch(/^work login \(team\)/)
+  })
+}
+
+for (const [where, env] of [['unset', {}], ['empty', { CLAUDE_CONFIG_DIR: '' }]] as const) {
+  test(`an API key the person declined does not stop a login switch, with CLAUDE_CONFIG_DIR ${where}`, async ($, on) => {
+    const key = 'sk-ant-0123456789-0123456789'
+    const globalConfig = JSON.stringify({ customApiKeyResponses: { approved: [], rejected: [key.slice(-20)] } })
+    world(on, LOGINS, { env: { ANTHROPIC_API_KEY: key, ...env }, globalConfig })
+    await start($)
+    expect((await persona($, 'login work')).text).toMatch(/^work login \(team\)/)
+  })
+}
+
+test('the auth status and the stored key answers are read', () => {
+  const override = (authMethod: string) => parseAuthStatus(JSON.stringify({ loggedIn: true, authMethod }))?.override
+  expect(override('claude.ai')).toBe(undefined)
+  expect(override('api_key')).toBe(undefined)
+  expect(override('third_party')).toMatch(/third-party/)
+  expect(isKeyDeclined('not json', 'key')).toBe(false)
+  expect(isKeyDeclined('{"customApiKeyResponses":{"approved":["key"]}}', 'key')).toBe(false)
 })
 
 test('a deny on any possible server hides the tool, and server names match in either spelling', () => {
