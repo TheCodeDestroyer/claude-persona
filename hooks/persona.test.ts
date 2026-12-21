@@ -539,6 +539,19 @@ test('a login the session switched to is not put back while a token is set', asy
   expect(await band($)).toBe('token login')
 })
 
+test('the band names the account of a token from CLAUDE_PERSONA_LOGIN, in that login\'s color', async ($, on) => {
+  const config = { ...LOGINS, logins: { personal: '~/.claude', work: { folder: '~/.claude-work', color: '#ff8800' } } }
+  world(on, config, { env: { CLAUDE_CODE_OAUTH_TOKEN: 'secret', CLAUDE_PERSONA_LOGIN: 'work' } })
+  await start($)
+  expect(await drawBand($)).toEqual({ text: 'work token login', colors: ['#ff8800'] })
+})
+
+test('a blank CLAUDE_PERSONA_LOGIN leaves the token unnamed', async ($, on) => {
+  world(on, LOGINS, { env: { CLAUDE_CODE_OAUTH_TOKEN: 'secret', CLAUDE_PERSONA_LOGIN: ' ' } })
+  await start($)
+  expect(await band($)).toBe('token login')
+})
+
 test('a login switch is refused when the auth status reports apiKeyHelper', async ($, on) => {
   const w = world(on, LOGINS, { authMethod: 'api_key_helper' })
   await start($)

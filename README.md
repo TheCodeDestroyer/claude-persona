@@ -197,6 +197,7 @@ A folder can use a long-lived token in place of a login folder. Run `claude setu
 # ~/Work/acme/mise.local.toml
 [env]
 CLAUDE_CODE_OAUTH_TOKEN = "your-token"
+CLAUDE_PERSONA_LOGIN = "work"
 ```
 
 `CLAUDE_PERSONA` stays in `mise.toml`. Leave `CLAUDE_SECURESTORAGE_CONFIG_DIR` out: the token is used before any login folder.
@@ -204,6 +205,7 @@ CLAUDE_CODE_OAUTH_TOKEN = "your-token"
 - Personas work as usual, and you can switch them in the session.
 - `/persona login <name>` is [refused](#logins). To use a login again, remove the variable and start a new session.
 - If `personas.json` has `logins`, the status above the prompt shows `token login`, and the `/persona login` list marks no login as current.
+- The mod cannot tell from the token which account it belongs to. Set `CLAUDE_PERSONA_LOGIN` to name it: the status then shows `work token login`, in the color of the `work` login if it has one. The name does not have to be in `logins`.
 - The token is valid for one year. It cannot load claude.ai connectors or start Remote Control sessions.
 
 ## Logins
@@ -212,7 +214,7 @@ CLAUDE_CODE_OAUTH_TOKEN = "your-token"
 
 - Before it switches, the mod runs `claude auth status` for that login. A login with no sign-in is refused, and the reply gives the sign-in command.
 - It refuses the switch when the session signs in with a [token](#with-a-token-from-claude-setup-token), an API key that you did not decline, `apiKeyHelper` or a third-party provider. Claude Code uses those before any login folder, so the switch would have no effect.
-- The status above the prompt shows the current login. With a token or an API key in the environment, it shows `token login` or `API key login`. It does not detect `apiKeyHelper` or a third-party provider, and shows the folder's login there.
+- The status above the prompt shows the current login. With a token or an API key in the environment, it shows `token login` or `API key login`, or `work token login` when `CLAUDE_PERSONA_LOGIN` is `work`. It does not detect `apiKeyHelper` or a third-party provider, and shows the folder's login there.
 - Each switch costs one prompt-cache miss.
 - A resumed session goes back to the login it last switched to, unless a token or an API key is set.
 

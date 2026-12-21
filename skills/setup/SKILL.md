@@ -70,7 +70,7 @@ A folder can use a token from `claude setup-token` in place of a login folder. O
 - The person puts `CLAUDE_CODE_OAUTH_TOKEN = "<token>"` under `[env]` in a `mise.local.toml` that git ignores. Check that `.gitignore` covers the file. Never put the token in `personas.json` or a committed file.
 - Leave `CLAUDE_SECURESTORAGE_CONFIG_DIR` out of that folder: the token is used before any login folder.
 - Persona switches work. `/persona login <name>` is refused until the person removes the variable and starts a new session.
-- The status above the prompt shows `token login` if `personas.json` has `logins`.
+- The status above the prompt shows `token login` if `personas.json` has `logins`. Set `CLAUDE_PERSONA_LOGIN = "work"` next to the token to show `work token login`.
 - The token is valid for one year and cannot load claude.ai connectors or start Remote Control sessions. Do not choose it for a persona that needs those connectors.
 
 ## 7. Check the result

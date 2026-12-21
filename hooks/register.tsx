@@ -212,12 +212,16 @@ async function active($: EngineInterface): Promise<{ name: string | null; person
   return persona === undefined ? { name: null } : { name, persona }
 }
 
-type EnvCredential = { label: string; variable: string }
+/** `owner` names the account a token or key belongs to, from CLAUDE_PERSONA_LOGIN: the mod cannot read it from the token. */
+type EnvCredential = { label: string; variable: string; owner?: string }
 
 /** What this session's requests sign in with: a token or key in the environment, else the named login its folder reaches. */
 async function currentSignIn($: EngineInterface): Promise<{ credential?: EnvCredential; login?: string }> {
   const credential = await envCredential($)
-  if (credential !== undefined) return { credential }
+  if (credential !== undefined) {
+    const owner = (await $.env.get('CLAUDE_PERSONA_LOGIN'))?.trim()
+    return { credential: owner ? { ...credential, owner } : credential }
+  }
   const { config } = await loaded($)
   const home = (await $.env.get('HOME')) ?? ''
   const login = loginOf(
@@ -302,8 +306,12 @@ async function showStatus($: EngineInterface): Promise<void> {
   const { name, persona } = await active($)
   const { config } = await loaded($)
   const signIn = config.logins === undefined ? undefined : await currentSignIn($)
-  const login = signIn && (signIn.credential?.label ?? signIn.login ?? 'unknown')
-  const loginColor = signIn?.login && config.loginColors?.[signIn.login]
+  const credential = signIn?.credential
+  const login =
+    signIn &&
+    (credential ? [credential.owner, credential.label].filter(Boolean).join(' ') : (signIn.login ?? 'unknown'))
+  const account = credential ? credential.owner : signIn?.login
+  const loginColor = account && config.loginColors?.[account]
   const view: PersonaView | null =
     name === null && login === undefined
       ? null
